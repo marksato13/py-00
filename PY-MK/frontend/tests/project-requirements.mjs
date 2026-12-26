@@ -48,6 +48,7 @@ const { default: Center } = load("app/(admin)/dashboard/projects/[projectId]/cen
 });
 const { Requisitos } = load("components/requisitos/requisitos.tsx", {
   ...shared, "@/lib/api": {}, "@/lib/api/requisitos": {},
+  "@/components/portal/etiquetas": load("components/portal/etiquetas.ts"),
   "@/components/proyectos/evidencias": { useProjectEvidence: () => ({ query: {}, items: [] }) },
 });
 const { PlanProyecto } = load("components/proyectos/plan.tsx", {
