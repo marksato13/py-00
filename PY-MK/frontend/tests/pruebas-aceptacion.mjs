@@ -148,3 +148,19 @@ test("el cliente no ve las acciones del equipo y el equipo no decide", async () 
   const equipo = await preparar();
   assert.ok(!equipo.buttons.has("Funciona"));
 });
+
+test("cada campo del caso tiene su etiqueta visible", async () => {
+  const p = await preparar();
+  const html = await p.press("Añadir caso");
+  for (const nombre of ["Título del caso", "Pasos", "Resultado esperado"]) assert.ok(p.fields.has(nombre), `falta «${nombre}»`);
+  assert.doesNotMatch(html, /aria-label="(Título del caso|Pasos|Resultado esperado)"/);
+  assert.match(html, /<label>Título del caso<input/);
+});
+
+test("ningún estilo fijo queda en línea: solo el ancho de la barra", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const carpeta = new URL("../src/components/uat/", import.meta.url);
+  const enLinea = readdirSync(carpeta).filter((f) => f.endsWith(".tsx"))
+    .flatMap((f) => readFileSync(new URL(f, carpeta), "utf8").split("\n").filter((linea) => linea.includes("style={{")).map((linea) => `${f}: ${linea.trim()}`));
+  assert.deepEqual(enLinea, ["resumen.tsx: <div className={s.relleno} style={{ width: `${pct}%` }} />"]);
+});
