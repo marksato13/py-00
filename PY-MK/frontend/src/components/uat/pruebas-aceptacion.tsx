@@ -22,6 +22,7 @@ import { askReason, confirmApprove, confirmDelete, notifyError, notifySuccess, n
 import { getStoredUser } from "@/lib/auth";
 import { QK } from "@/lib/query-keys";
 import { Modal } from "@/components/ui/modal";
+import { fecha } from "@/components/portal/etiquetas";
 import { Cobertura, SelectorRequisitos } from "./cobertura";
 import { ErrorState, LoadingState } from "@/components/ui/query-state";
 
@@ -39,9 +40,6 @@ const ESTADO: Record<EstadoCaso, { texto: string; clase: string }> = {
   aprobado: { texto: "Aprobado", clase: "badge-approved" },
   observado: { texto: "Observado", clase: "badge-rejected" },
 };
-
-const fmtFecha = (iso?: string | null) =>
-  iso ? new Date(iso).toLocaleDateString("es-PE", { day: "numeric", month: "short", year: "numeric" }) : "";
 
 const VACIO: CasoAceptacionInput = { title: "", steps: "", expected: "" };
 
@@ -137,7 +135,7 @@ function CuerpoCaso({ caso, indice }: { caso: CasoAceptacion; indice: number }) 
         </strong>
         <span className={`badge ${e.clase}`}>
           {e.texto}
-          {caso.decided_at && caso.status !== "pendiente" ? ` · ${fmtFecha(caso.decided_at)}` : ""}
+          {caso.decided_at && caso.status !== "pendiente" ? ` · ${fecha(caso.decided_at)}` : ""}
         </span>
       </div>
       <div style={{ display: "grid", gap: 4 }}>

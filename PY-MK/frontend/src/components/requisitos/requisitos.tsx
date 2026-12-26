@@ -26,6 +26,7 @@ import { getRequirementApproval, saveRequirementApproval, type RequirementApprov
 import { askReason, confirmAction, confirmApprove, confirmDelete, notifyError, notifySuccess } from "@/lib/alerts";
 import { QK } from "@/lib/query-keys";
 import { EvidenceLink, useProjectEvidence } from "@/components/proyectos/evidencias";
+import { fecha } from "@/components/portal/etiquetas";
 import { Modal } from "@/components/ui/modal";
 import { LoadingState } from "@/components/ui/query-state";
 
@@ -61,9 +62,6 @@ const fila: React.CSSProperties = {
   background: "var(--panel-strong)",
   minWidth: 0,
 };
-
-const fecha = (iso: string | null) =>
-  iso ? new Date(iso).toLocaleDateString("es-PE", { day: "numeric", month: "short", year: "numeric" }) : "";
 
 function Insignia({ v }: { v: VersionRequisitos }) {
   const cuando = v.status === "enviado" ? v.sent_at : v.decided_at;
