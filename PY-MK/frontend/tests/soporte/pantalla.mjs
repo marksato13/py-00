@@ -1,0 +1,165 @@
+// Monta una pantalla del cliente con sus piezas reales y una API falsa, y conserva su
+// estado entre renders para poder pulsar botones, escribir y simular fallos de red.
+import fs from "node:fs";
+import path from "node:path";
+import Module, { createRequire } from "node:module";
+import { fileURLToPath } from "node:url";
+
+const require = createRequire(import.meta.url);
+const React = require("react");
+const runtime = require("react/jsx-runtime");
+const { renderToStaticMarkup } = require("react-dom/server");
+const ts = require("typescript");
+const SRC = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../src");
+
+function compile(file) {
+  return ts.transpileModule(fs.readFileSync(file, "utf8"), {
+    fileName: file,
+    compilerOptions: { target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX, module: ts.ModuleKind.CommonJS, esModuleInterop: true },
+  }).outputText;
+}
+
+// Una sola copia para todas las pantallas: así `instanceof ApiError` funciona en las pruebas.
+const sessionFile = path.join(SRC, "lib/session-expired.ts");
+const sessionModule = new Module(sessionFile);
+sessionModule.require = (name) => (name === "@/lib/auth" ? { clearSession() {} } : require(name));
+sessionModule._compile(compile(sessionFile), sessionFile);
+export const { ApiError, SessionExpiredError } = sessionModule.exports;
+
+const texto = (children) => (Array.isArray(children) ? children : [children]).filter((c) => typeof c === "string").join("").trim();
+
+/**
+ * @param {string} file ruta desde `src/`.
+ * @param {object} opts
+ * @param {Record<string, unknown>} opts.api valores que devuelve cada función de `@/lib/api`.
+ * @param {string[]} [opts.reales] prefijos de `src/` que se compilan de verdad; el resto de `@/` es vacío.
+ * @param {Record<string, unknown>} [opts.fixtures] módulos simulados por nombre.
+ * @param {Record<string, Error>} [opts.fallan] funciones de la API que fallan desde el principio.
+ */
+export async function montar(file, { api: values, reales = [], fixtures = {}, fallan = {} }) {
+  const failures = new Map(Object.entries(fallan));
+  const calls = [];
+  const api = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, async () => {
+    calls.push(name);
+    if (failures.has(name)) throw failures.get(name);
+    return typeof value === "function" ? value() : value;
+  }]));
+  const queries = new Map();
+  const results = new Map();
+  const state = [];
+  let hook = 0;
+  const buttons = new Map();
+  const fields = new Map();
+  const modals = new Map();
+  const cache = new Map();
+  const siempre = ["components/ui/query-state", "components/ui/button", "components/ui/empty-state", "components/ui/icon-container"];
+
+  function resolver(name, parent) {
+    const base = name.startsWith("@/") ? path.join(SRC, name.slice(2)) : name.startsWith(".") ? path.resolve(path.dirname(parent), name) : null;
+    if (!base) return null;
+    const rel = path.relative(SRC, base);
+    if (![...siempre, ...reales].some((prefix) => rel.startsWith(prefix))) return null;
+    return [".tsx", ".ts"].map((ext) => base + ext).find((f) => fs.existsSync(f));
+  }
+
+  function requireFor(parent) {
+    return (name) => {
+      if (name in fixtures) return fixtures[name];
+      if (name.endsWith(".module.css")) return { __esModule: true, default: new Proxy({}, { get: (_, key) => String(key) }) };
+      if (name === "@/lib/session-expired") return sessionModule.exports;
+      const real = resolver(name, parent);
+      if (real) return load(real);
+      if (name === "@/components/ui/modal") return {
+        Modal: ({ isOpen, title, children, onClose }) => {
+          if (isOpen) modals.set(title, onClose);
+          return isOpen ? React.createElement("dialog", { open: true, title }, children) : null;
+        },
+      };
+      if (name === "react") return {
+        ...React,
+        useState(initial) {
+          const index = hook++;
+          if (!(index in state)) state[index] = typeof initial === "function" ? initial() : initial;
+          return [state[index], (value) => { state[index] = typeof value === "function" ? value(state[index]) : value; }];
+        },
+      };
+      if (name === "react/jsx-runtime") {
+        const capture = (type, props, key) => {
+          const label = props?.["aria-label"] ?? texto(props?.children);
+          if (type === "button" && label && !buttons.has(label)) buttons.set(label, props);
+          if (["input", "select", "textarea"].includes(type) && props["aria-label"]) fields.set(props["aria-label"], props.onChange);
+          return (Array.isArray(props?.children) ? runtime.jsxs : runtime.jsx)(type, props, key);
+        };
+        return { ...runtime, jsx: capture, jsxs: capture };
+      }
+      if (name === "next/link") return { __esModule: true, default: ({ href, children, ...rest }) => React.createElement("a", { href, ...rest }, children) };
+      if (name === "@/lib/api") return api;
+      if (name === "@/lib/query-keys") return { QK: new Proxy({}, { get: (_, key) => (...args) => [key, ...args] }) };
+      if (name === "@tanstack/react-query") return {
+        useQuery: (options) => {
+          const key = JSON.stringify(options.queryKey);
+          queries.set(key, options);
+          const result = results.get(key);
+          const enabled = options.enabled !== false;
+          return {
+            isLoading: enabled && !result, isPending: !result, isFetching: false, isError: false, error: null,
+            isSuccess: !!result && !result.isError, ...result, refetch: () => run(key),
+          };
+        },
+        useQueryClient: () => ({ invalidateQueries() {}, setQueryData() {} }),
+        useMutation: () => ({ mutate() {}, isPending: false }),
+      };
+      if (name.startsWith("@/")) return new Proxy({}, { get: () => () => null });
+      return require(name);
+    };
+  }
+
+  function load(target) {
+    if (cache.has(target)) return cache.get(target).exports;
+    const loaded = new Module(target);
+    loaded.filename = target;
+    loaded.paths = Module._nodeModulePaths(SRC);
+    loaded.require = requireFor(target);
+    cache.set(target, loaded);
+    loaded._compile(compile(target), target);
+    return loaded.exports;
+  }
+
+  async function run(key) {
+    const options = queries.get(key);
+    if (options.enabled === false) return;
+    // Una consulta que no responde a tiempo sigue «cargando».
+    const pendiente = Symbol("pendiente");
+    try {
+      const data = await Promise.race([options.queryFn(), new Promise((resolve) => setTimeout(resolve, 20, pendiente))]);
+      if (data !== pendiente) results.set(key, { ...results.get(key), data, isLoading: false, isError: false, error: null, isSuccess: true });
+    }
+    catch (error) { results.set(key, { ...results.get(key), error, isLoading: false, isError: true, isSuccess: false }); }
+  }
+
+  const Page = load(path.join(SRC, file)).default;
+  const render = () => {
+    hook = 0;
+    buttons.clear();
+    fields.clear();
+    modals.clear();
+    return renderToStaticMarkup(React.createElement(Page));
+  };
+  const refresh = async () => { await Promise.all([...queries.keys()].map(run)); return render(); };
+  const press = async (label) => {
+    const props = buttons.get(label);
+    if (!props) throw new Error(`No hay botón «${label}». Hay: ${[...buttons.keys()].join(", ")}`);
+    await props.onClick?.({ preventDefault() {} });
+    await new Promise((resolve) => setImmediate(resolve));
+    return render();
+  };
+  const type = (label, value) => {
+    const onChange = fields.get(label);
+    if (!onChange) throw new Error(`No hay campo «${label}». Hay: ${[...fields.keys()].join(", ")}`);
+    onChange({ target: { value } });
+    return render();
+  };
+  render();
+  await refresh();
+  return { failures, calls, render, refresh, press, type, buttons, modals };
+}
