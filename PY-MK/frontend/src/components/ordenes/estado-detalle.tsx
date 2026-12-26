@@ -40,6 +40,11 @@ const MENSAJES: Record<FalloDetalle, (que: string) => string> = {
   conexion: (que) => `No se pudo cargar ${que} por un problema de conexión. Vuelve a intentarlo en unos segundos.`,
 };
 
+/** El texto de cada fallo, para quien lo muestre en otro sitio, como un diálogo. */
+export function mensajeDetalle(fallo: FalloDetalle, que: string) {
+  return MENSAJES[fallo](que);
+}
+
 /** Ficha imposible de mostrar: dice por qué y ofrece volver al listado o reintentar. */
 export function EstadoDetalle({ fallo, que, listado, onRetry, retrying }: Props) {
   return (
