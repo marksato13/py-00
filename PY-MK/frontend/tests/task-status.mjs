@@ -119,3 +119,28 @@ test("un cambio rechazado conserva las consultas y permite reintentar", async ()
     assert.equal(cache.getQueryState(key).isInvalidated, true);
   }
 });
+
+test("si falla el cambio por un corte, la tarea enseña su último estado confirmado", async () => {
+  const { cache, change, html } = renderTasks("pending");
+  assert.equal(shownStatus(html()), "pending");
+  const failure = new Error("Failed to fetch");
+  assert.equal(await change("done", failure), failure);
+  assert.equal(shownStatus(html()), "pending");
+  assert.equal(cache.getQueryState(QK.myTasks()).isInvalidated, false);
+});
+
+for (const status of [404, 409]) {
+  test(`si el servidor responde ${status} al mover, se vuelve a pedir el estado real de la tarea`, async () => {
+    const { cache, change, html } = renderTasks("in_progress");
+    const failure = new session.ApiError("La tarea ya está validada.", status);
+    assert.equal(await change("done", failure), failure);
+    assert.equal(cache.getQueryState(QK.myTasks()).isInvalidated, true);
+    for (const key of [QK.tracking(9), QK.portalProjectTasks(9), ...other]) {
+      assert.equal(cache.getQueryState(key).isInvalidated, false);
+    }
+    assert.equal(shownStatus(html()), "in_progress");
+    // La nueva consulta trae lo que de verdad hay en el servidor, y eso es lo que se ve.
+    cache.setQueryData(QK.myTasks(), [{ id: 123, project_id: 9, assigned_user_id: me.id, title: "Entrega", status: "done" }]);
+    assert.equal(shownStatus(html()), "done");
+  });
+}

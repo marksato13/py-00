@@ -5,6 +5,7 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { updateMyTaskStatus, type ProjectTaskItem } from "@/lib/api";
 import { notifyError } from "@/lib/alerts";
 import { QK } from "@/lib/query-keys";
+import { ApiError } from "@/lib/session-expired";
 import { EmptyState } from "@/components/ui/empty-state";
 import { ErrorState, LoadingState } from "@/components/ui/query-state";
 import { COLUMNAS, TarjetaTarea } from "./tarjeta";
@@ -22,6 +23,11 @@ type Props = {
   onEditar: (tarea: ProjectTaskItem) => void;
 };
 
+/** La tarea cambió o desapareció en el servidor: lo que hay en pantalla ya no es su estado real. */
+function quedoDesfasada(error: unknown) {
+  return error instanceof ApiError && (error.status === 404 || error.status === 409);
+}
+
 /** Tareas internas asignadas, con su cambio de estado. */
 export function ListaTareas({ tareas, consulta, vacio, admin, escribe, verEquipo, seleccion, onEditar }: Props) {
   const qc = useQueryClient();
@@ -34,8 +40,12 @@ export function ListaTareas({ tareas, consulta, vacio, admin, escribe, verEquipo
         qc.invalidateQueries({ queryKey: QK.portalProjectTasks(task.project_id) }),
       ]);
     },
-    onError: (e: unknown) =>
-      notifyError("No se pudo cambiar el estado", e instanceof Error ? e.message : undefined),
+    onError: async (e: unknown) => {
+      notifyError("No se pudo cambiar el estado", e instanceof Error ? e.message : undefined);
+      // Un corte deja la tarea como estaba, que es lo último confirmado. Un 404 o
+      // un 409 dicen que eso ya no es cierto: se vuelve a pedir su estado real.
+      if (quedoDesfasada(e)) await qc.invalidateQueries({ queryKey: QK.myTasks() });
+    },
   });
 
   return (
