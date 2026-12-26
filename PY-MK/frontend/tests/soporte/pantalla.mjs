@@ -35,8 +35,10 @@ const texto = (children) => (Array.isArray(children) ? children : [children]).fi
  * @param {string[]} [opts.reales] prefijos de `src/` que se compilan de verdad; el resto de `@/` es vacío.
  * @param {Record<string, unknown>} [opts.fixtures] módulos simulados por nombre.
  * @param {Record<string, Error>} [opts.fallan] funciones de la API que fallan desde el principio.
+ * @param {string} [opts.exportar] pieza que se monta, si no es la exportación por defecto.
+ * @param {Record<string, unknown>} [opts.props] propiedades de esa pieza.
  */
-export async function montar(file, { api: values, reales = [], fixtures = {}, fallan = {} }) {
+export async function montar(file, { api: values, reales = [], fixtures = {}, fallan = {}, exportar = "default", props = {} }) {
   const failures = new Map(Object.entries(fallan));
   const calls = [];
   const api = Object.fromEntries(Object.entries(values).map(([name, value]) => [name, async () => {
@@ -87,7 +89,9 @@ export async function montar(file, { api: values, reales = [], fixtures = {}, fa
         const capture = (type, props, key) => {
           const label = props?.["aria-label"] ?? texto(props?.children);
           if (type === "button" && label && !buttons.has(label)) buttons.set(label, props);
-          if (["input", "select", "textarea"].includes(type) && props["aria-label"]) fields.set(props["aria-label"], props.onChange);
+          // Sin `aria-label`, un campo dentro de su <label> se busca por su texto de ejemplo.
+          const field = props?.["aria-label"] ?? props?.placeholder;
+          if (["input", "select", "textarea"].includes(type) && field) fields.set(field, props.onChange);
           return (Array.isArray(props?.children) ? runtime.jsxs : runtime.jsx)(type, props, key);
         };
         return { ...runtime, jsx: capture, jsxs: capture };
@@ -137,13 +141,13 @@ export async function montar(file, { api: values, reales = [], fixtures = {}, fa
     catch (error) { results.set(key, { ...results.get(key), error, isLoading: false, isError: true, isSuccess: false }); }
   }
 
-  const Page = load(path.join(SRC, file)).default;
+  const Page = load(path.join(SRC, file))[exportar];
   const render = () => {
     hook = 0;
     buttons.clear();
     fields.clear();
     modals.clear();
-    return renderToStaticMarkup(React.createElement(Page));
+    return renderToStaticMarkup(React.createElement(Page, props));
   };
   const refresh = async () => { await Promise.all([...queries.keys()].map(run)); return render(); };
   const press = async (label) => {
