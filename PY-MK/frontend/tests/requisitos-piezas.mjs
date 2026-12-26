@@ -73,3 +73,31 @@ test("si falla la carga, se puede reintentar", async () => {
   html = await p.refresh();
   assert.match(html, /Requisitos del proyecto/);
 });
+
+test("si falla una actualización, se conserva lo cargado con un aviso y «Reintentar»", async () => {
+  const p = await preparar({ datos: vista() });
+  p.failures.set("getRequisitos", corte());
+  const html = await p.refresh();
+  assert.match(html, /Requisito 1/);
+  assert.match(html, /No se pudieron actualizar los requisitos/);
+  assert.ok(p.buttons.has("Reintentar"));
+});
+
+test("si fallan las evidencias, se dice y se pueden reintentar sin perder los requisitos", async () => {
+  const p = await preparar({ datos: vista(), fallan: { getProjectEvidence: corte() } });
+  const html = await p.refresh();
+  assert.match(html, /Requisito 1/);
+  assert.match(html, /No se pudieron cargar las evidencias/);
+  p.failures.delete("getProjectEvidence");
+  await p.press("Reintentar evidencias");
+  assert.doesNotMatch(await p.refresh(), /No se pudieron cargar las evidencias/);
+});
+
+test("ningún archivo de Requisitos pasa de 250 líneas", async () => {
+  const { readdirSync, readFileSync } = await import("node:fs");
+  const carpeta = new URL("../src/components/requisitos/", import.meta.url);
+  for (const archivo of readdirSync(carpeta)) {
+    const lineas = readFileSync(new URL(archivo, carpeta), "utf8").split("\n").length - 1;
+    assert.ok(lineas <= 250, `${archivo} tiene ${lineas} líneas`);
+  }
+});

@@ -160,10 +160,10 @@ export async function montar(file, { api: values, reales = [], fixtures = {}, fa
   async function run(key) {
     const options = queries.get(key);
     if (options.enabled === false) return;
-    // Una consulta que no responde a tiempo sigue «cargando».
+    // Una consulta que no responde a tiempo sigue «cargando». Recibe un contexto vacío, como `{ signal }`.
     const pendiente = Symbol("pendiente");
     try {
-      const data = await Promise.race([options.queryFn(), new Promise((resolve) => setTimeout(resolve, 20, pendiente))]);
+      const data = await Promise.race([options.queryFn({ signal: undefined }), new Promise((resolve) => setTimeout(resolve, 20, pendiente))]);
       if (data !== pendiente) results.set(key, { ...results.get(key), data, isLoading: false, isError: false, error: null, isSuccess: true });
     }
     catch (error) { results.set(key, { ...results.get(key), error, isLoading: false, isError: true, isSuccess: false }); }
