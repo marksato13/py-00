@@ -114,10 +114,11 @@ export async function montar(file, { api: values, reales = [], fixtures = {}, fa
           const field = props?.["aria-label"] ?? props?.placeholder;
           if (["input", "select", "textarea"].includes(type) && field) fields.set(field, props.onChange);
           // Un campo dentro de su <label> visible también se busca por el texto de esa etiqueta.
+          // Con dos iguales gana el último dibujado: el de un diálogo abierto sobre la página.
           if (type === "label") {
             const nombre = textoVisible(props?.children);
             const campo = campoDentro(props?.children);
-            if (nombre && campo && !fields.has(nombre)) fields.set(nombre, campo.props.onChange);
+            if (nombre && campo) fields.set(nombre, campo.props.onChange);
           }
           return (Array.isArray(props?.children) ? runtime.jsxs : runtime.jsx)(type, props, key);
         };

@@ -150,3 +150,51 @@ test("en el detalle, guardar envía estado, responsable y resolución", async ()
   assert.equal(cambios.status, "resolved");
   assert.equal(cambios.resolution, "Se cambió el tóner");
 });
+
+test("cada campo del alta y del detalle se encuentra por su etiqueta visible", async () => {
+  const p = await preparar({ buscar: "ticket=7" });
+  await p.refresh();
+  await p.press("Crear ticket");
+  p.type("Cliente", "5");
+  for (const nombre of ["Cliente", "Tipo", "Sistema afectado (opcional)", "Título", "Descripción", "Prioridad", "Categoría", "Responsable", "Estado", "Resolución"]) {
+    assert.ok(p.fields.has(nombre), `falta el campo «${nombre}»`);
+  }
+  // Ningún campo depende solo del texto de ejemplo.
+  assert.doesNotMatch(p.render(), /placeholder="(Título|Descripción|Resolución)"/);
+});
+
+test("si falla la carga de la bandeja, se avisa y se puede reintentar", async () => {
+  const p = await preparar({ fallan: { getSupportTickets: corte() } });
+  let html = await p.refresh();
+  assert.match(html, /No se pudieron cargar los tickets/);
+  assert.doesNotMatch(html, /Sin coincidencias/);
+  p.failures.delete("getSupportTickets");
+  await p.press("Reintentar");
+  html = await p.refresh();
+  assert.match(html, /Impresora 7/);
+});
+
+test("mientras guarda, el alta no se envía dos veces", async () => {
+  let soltar;
+  const p = await preparar({ api: { createSupportTicket: () => new Promise((r) => { soltar = r; }) } });
+  await p.press("Crear ticket");
+  p.type("Cliente", "5");
+  p.type("Título", "Router caído");
+  // Se pulsa sin esperar: el servidor aún no responde.
+  void p.buttons.get("Guardar").onClick();
+  await new Promise((r) => setImmediate(r));
+  const html = p.render();
+  assert.match(html, /Guardando…/);
+  assert.match(html, /<button[^>]*disabled=""[^>]*>Guardando…/);
+  void p.buttons.get("Guardando…").onClick();
+  assert.equal(p.calls.filter((n) => n === "createSupportTicket").length, 1);
+  soltar(detalle(9));
+  await new Promise((r) => setImmediate(r));
+});
+
+test("el detalle muestra la apertura y los eventos en hora de Lima", async () => {
+  const p = await preparar({ buscar: "ticket=7", api: { getSupportTicket: () => ({ ...detalle(7), events: [{ id: 1, event_type: "manual_note", notes: "Llamada", created_at: "2026-12-26T02:00:00" }] }) } });
+  const html = await p.refresh();
+  assert.match(html, /25 dic\.? 2026/);
+  assert.doesNotMatch(html, /2026-12-26T02:00:00/);
+});
